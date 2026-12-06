@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /var/secrets/google/adc.json
+    volumes:
+      - type: bind
+        source: ${GCP_ADC_FILE:?Set GCP_ADC_FILE to your local ADC credentials file}
+        target: /var/secrets/google/adc.json
+        read_only: true

@@ -1,0 +1,89 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-api:$SHORT_SHA
+      - ./Booking_Api
+
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-api:$SHORT_SHA
+
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_API_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-api:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --service-account=${_RUNTIME_SERVICE_ACCOUNT}
+      - --set-env-vars=NODE_ENV=production,GCS_BUCKET_NAME=${_GCS_BUCKET_NAME},CLIENT_URL=https://pending.invalid,MAIL_FROM=${_MAIL_FROM},SMTP_PORT=587,SMTP_SECURE=false
+      - --set-secrets=MONGODB_URI=mongodb-uri:latest,JWT_SECRET=jwt-secret:latest,SMTP_HOST=smtp-host:latest,SMTP_USER=smtp-user:latest,SMTP_PASS=smtp-pass:latest
+      - --memory=512Mi
+
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: bash
+    args:
+      - -c
+      - gcloud run services describe ${_API_SERVICE} --region=${_REGION} --format='value(status.url)' > /workspace/api_url
+
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        API_URL="$$(cat /workspace/api_url)"
+        docker build \
+          --build-arg NEXT_PUBLIC_API_URL=/api \
+          --build-arg API_INTERNAL_URL="$$API_URL" \
+          -t ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-ui:$SHORT_SHA \
+          ./Booking_Ui
+        docker push ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-ui:$SHORT_SHA
+
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_UI_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPOSITORY}/cinepass-ui:$SHORT_SHA
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --port=8080
+      - --memory=512Mi
+
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: bash
+    args:
+      - -c
+      - gcloud run services describe ${_UI_SERVICE} --region=${_REGION} --format='value(status.url)' > /workspace/ui_url
+
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        UI_URL="$$(cat /workspace/ui_url)"
+        gcloud run services update ${_API_SERVICE} \
+          --region=${_REGION} \
+          --update-env-vars="CLIENT_URL=$$UI_URL"
+
+substitutions:
+  _REGION: us-central1
+  _AR_REPOSITORY: cinepass
+  _API_SERVICE: cinepass-api
+  _UI_SERVICE: cinepass-ui
+  _GCS_BUCKET_NAME: replace-with-your-bucket
+  _RUNTIME_SERVICE_ACCOUNT: cinepass-runtime@${PROJECT_ID}.iam.gserviceaccount.com
+  _MAIL_FROM: CinePass <verified-sender@example.com>
+
+options:
+  dynamicSubstitutions: true
+  logging: CLOUD_LOGGING_ONLY

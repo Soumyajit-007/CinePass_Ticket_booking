@@ -1,0 +1,8 @@
+node_modules
+.next
+.env*
+.git
+.gitignore
+out
+npm-debug.log*
+README.md
